@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 
-FROM golang:1.27.3-alpine3.23 AS builder
+FROM golang:1.27.4-alpine3.23 AS builder
 
 WORKDIR /app
 
@@ -25,7 +25,7 @@ RUN --mount=type=cache,target=/go/pkg/mod \
 	-trimpath \
 	-o doh
 
-FROM alpine:3.24
+FROM alpine:3.25
 
 WORKDIR /app
 
