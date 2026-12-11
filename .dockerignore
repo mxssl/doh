@@ -1,0 +1,8 @@
+.git
+.github
+dist
+*.md
+Dockerfile
+.dockerignore
+doh
+.claude

@@ -126,10 +126,9 @@ func TestGetProviderURLUnknown(t *testing.T) {
 
 func TestRcodeErrorImplementsError(t *testing.T) {
 	err := error(RcodeError{Code: 3})
-	var rcodeErr RcodeError
-
-	if !errors.As(err, &rcodeErr) {
-		t.Fatalf("expected errors.As to match RcodeError")
+	rcodeErr, ok := errors.AsType[RcodeError](err)
+	if !ok {
+		t.Fatalf("expected errors.AsType to match RcodeError")
 	}
 	if rcodeErr.Code != 3 {
 		t.Fatalf("unexpected rcode value; got %d, want %d", rcodeErr.Code, 3)
@@ -192,13 +191,13 @@ func TestDoReturnsRcodeError(t *testing.T) {
 	defer srv.Close()
 
 	provider := addTestProvider(t, srv.URL)
-	err := Do("a", "example.com", false, false, provider)
+	err := Do(t.Context(), "a", "example.com", false, false, provider)
 	if err == nil {
 		t.Fatalf("expected rcode error")
 	}
 
-	var rcodeErr RcodeError
-	if !errors.As(err, &rcodeErr) {
+	rcodeErr, ok := errors.AsType[RcodeError](err)
+	if !ok {
 		t.Fatalf("expected RcodeError, got: %v", err)
 	}
 	if rcodeErr.Code != 3 {
@@ -227,10 +226,37 @@ func TestDoBuildsProviderRequest(t *testing.T) {
 
 	provider := addTestProvider(t, srv.URL)
 	_ = captureStdout(t, func() {
-		if err := Do("HTTPS", "example.com", false, false, provider); err != nil {
+		if err := Do(t.Context(), "HTTPS", "example.com", false, false, provider); err != nil {
 			t.Fatalf("expected nil error, got %v", err)
 		}
 	})
+}
+
+func TestDoEscapesQueryParameters(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if got, want := r.URL.Query().Get("name"), "example.com&type=TXT"; got != want {
+			t.Errorf("unexpected query name; got %q, want %q", got, want)
+		}
+		if got, want := r.URL.Query()["type"], []string{"A"}; !slices.Equal(got, want) {
+			t.Errorf("unexpected query type; got %q, want %q", got, want)
+		}
+		w.Header().Set("Content-Type", "application/dns-json")
+		_, _ = w.Write([]byte(`{"Status":0}`))
+	}))
+	defer srv.Close()
+
+	provider := addTestProvider(t, srv.URL)
+	_ = captureStdout(t, func() {
+		if err := Do(t.Context(), "A", "example.com&type=TXT", false, false, provider); err != nil {
+			t.Fatalf("expected nil error, got %v", err)
+		}
+	})
+}
+
+func TestValidProvidersSorted(t *testing.T) {
+	if providers := ValidProviders(); !slices.IsSorted(providers) {
+		t.Fatalf("expected sorted providers, got %v", providers)
+	}
 }
 
 func TestDoRequestError(t *testing.T) {
@@ -240,7 +266,7 @@ func TestDoRequestError(t *testing.T) {
 	})}
 	t.Cleanup(func() { http.DefaultClient = oldClient })
 
-	err := Do("A", "example.com", false, false, DefaultProvider)
+	err := Do(t.Context(), "A", "example.com", false, false, DefaultProvider)
 	if err == nil || !strings.Contains(err.Error(), "request do error") {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -257,7 +283,7 @@ func TestDoReadBodyError(t *testing.T) {
 	})}
 	t.Cleanup(func() { http.DefaultClient = oldClient })
 
-	err := Do("A", "example.com", false, false, DefaultProvider)
+	err := Do(t.Context(), "A", "example.com", false, false, DefaultProvider)
 	if err == nil || !strings.Contains(err.Error(), "read body error") {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -271,7 +297,7 @@ func TestDoNon200Response(t *testing.T) {
 	defer srv.Close()
 
 	provider := addTestProvider(t, srv.URL)
-	err := Do("a", "example.com", false, false, provider)
+	err := Do(t.Context(), "a", "example.com", false, false, provider)
 	if err == nil {
 		t.Fatalf("expected non-200 error")
 	}
@@ -288,7 +314,7 @@ func TestDoInvalidJSON(t *testing.T) {
 	defer srv.Close()
 
 	provider := addTestProvider(t, srv.URL)
-	err := Do("a", "example.com", false, false, provider)
+	err := Do(t.Context(), "a", "example.com", false, false, provider)
 	if err == nil {
 		t.Fatalf("expected unmarshal error")
 	}
@@ -297,13 +323,13 @@ func TestDoInvalidJSON(t *testing.T) {
 	}
 }
 
-func TestDoNewRequestError(t *testing.T) {
+func TestDoInvalidProviderURL(t *testing.T) {
 	provider := addTestProvider(t, "://bad-url")
-	err := Do("a", "example.com", false, false, provider)
+	err := Do(t.Context(), "a", "example.com", false, false, provider)
 	if err == nil {
-		t.Fatalf("expected new request error")
+		t.Fatalf("expected invalid provider URL error")
 	}
-	if !strings.Contains(err.Error(), "new request error") {
+	if !strings.Contains(err.Error(), "invalid provider URL") {
 		t.Fatalf("unexpected error message: %v", err)
 	}
 }
@@ -317,7 +343,7 @@ func TestDoNoAnswerTextOutput(t *testing.T) {
 
 	provider := addTestProvider(t, srv.URL)
 	out := captureStdout(t, func() {
-		err := Do("a", "example.com", false, false, provider)
+		err := Do(t.Context(), "a", "example.com", false, false, provider)
 		if err != nil {
 			t.Fatalf("expected nil error, got %v", err)
 		}
@@ -337,7 +363,7 @@ func TestDoNoAnswerJSONOutput(t *testing.T) {
 
 	provider := addTestProvider(t, srv.URL)
 	out := captureStdout(t, func() {
-		err := Do("a", "example.com", false, true, provider)
+		err := Do(t.Context(), "a", "example.com", false, true, provider)
 		if err != nil {
 			t.Fatalf("expected nil error, got %v", err)
 		}
@@ -361,7 +387,7 @@ func TestDoSuccessJSONOutput(t *testing.T) {
 
 	provider := addTestProvider(t, srv.URL)
 	out := captureStdout(t, func() {
-		err := Do("a", "example.com", false, true, provider)
+		err := Do(t.Context(), "a", "example.com", false, true, provider)
 		if err != nil {
 			t.Fatalf("expected nil error, got %v", err)
 		}
@@ -392,7 +418,7 @@ func TestDoSuccessTextOutput(t *testing.T) {
 
 	provider := addTestProvider(t, srv.URL)
 	out := captureStdout(t, func() {
-		err := Do("a", "example.com", false, false, provider)
+		err := Do(t.Context(), "a", "example.com", false, false, provider)
 		if err != nil {
 			t.Fatalf("expected nil error, got %v", err)
 		}
@@ -424,7 +450,7 @@ func TestTextOutputSeparatesMultipleAnswerRecords(t *testing.T) {
 
 	provider := addTestProvider(t, srv.URL)
 	out := captureStdout(t, func() {
-		if err := Do("A", "example.com", false, false, provider); err != nil {
+		if err := Do(t.Context(), "A", "example.com", false, false, provider); err != nil {
 			t.Fatalf("expected nil error, got %v", err)
 		}
 	})
@@ -455,7 +481,7 @@ func TestDoOutputsAllResponseSections(t *testing.T) {
 
 	provider := addTestProvider(t, srv.URL)
 	out := captureStdout(t, func() {
-		if err := Do("mx", "example.com", false, true, provider); err != nil {
+		if err := Do(t.Context(), "mx", "example.com", false, true, provider); err != nil {
 			t.Fatalf("expected nil error, got %v", err)
 		}
 	})

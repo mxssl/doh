@@ -6,7 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
+	"net/url"
+	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -105,22 +109,18 @@ var providerURLs = map[string]string{
 // DefaultProvider is the default DoH provider
 const DefaultProvider = "cloudflare"
 
-// ValidProviders returns a list of valid provider names
+// ValidProviders returns the sorted list of valid provider names
 func ValidProviders() []string {
-	providers := make([]string, 0, len(providerURLs))
-	for p := range providerURLs {
-		providers = append(providers, p)
-	}
-	return providers
+	return slices.Sorted(maps.Keys(providerURLs))
 }
 
 // GetProviderURL returns the DoH URL for the given provider
 func GetProviderURL(provider string) (string, error) {
-	url, ok := providerURLs[provider]
+	providerURL, ok := providerURLs[provider]
 	if !ok {
-		return "", fmt.Errorf("unknown provider: %s (valid providers: cloudflare, google)", provider)
+		return "", fmt.Errorf("unknown provider: %s (valid providers: %s)", provider, strings.Join(ValidProviders(), ", "))
 	}
-	return url, nil
+	return providerURL, nil
 }
 
 // DNS record types that contain IP addresses suitable for WHOIS lookup
@@ -249,22 +249,21 @@ func Whois(domain string) (string, error) {
 }
 
 func whoisOrganization(result string) (string, error) {
-	lines := strings.Split(result, "\n")
-	for _, line := range lines {
-		if strings.HasPrefix(line, "OrgName:") {
-			return strings.TrimSpace(strings.TrimPrefix(line, "OrgName:")), nil
+	for line := range strings.SplitSeq(result, "\n") {
+		if after, ok := strings.CutPrefix(line, "OrgName:"); ok {
+			return strings.TrimSpace(after), nil
 		}
-		if strings.HasPrefix(line, "org-name:") {
-			return strings.TrimSpace(strings.TrimPrefix(line, "org-name:")), nil
+		if after, ok := strings.CutPrefix(line, "org-name:"); ok {
+			return strings.TrimSpace(after), nil
 		}
 	}
-	return "", fmt.Errorf("OrgName not found in WHOIS lookup result")
+	return "", errors.New("OrgName not found in WHOIS lookup result")
 }
 
 // OutputJSONError prints an error in JSON format (exported for cmd package)
 func OutputJSONError(err error) {
-	var rcodeErr RcodeError
-	if !errors.As(err, &rcodeErr) {
+	rcodeErr, ok := errors.AsType[RcodeError](err)
+	if !ok {
 		jsonBytes, _ := json.MarshalIndent(struct {
 			Error string `json:"error"`
 		}{Error: err.Error()}, "", "  ")
@@ -353,17 +352,26 @@ func rcodeName(code int) string {
 	return "UNKNOWN"
 }
 
-func Do(queryType string, domain string, enableWhois bool, enableJSON bool, provider string) error {
+// Do performs a DoH query and prints the result. The request is bounded by ctx
+// and an additional 10 second timeout.
+func Do(ctx context.Context, queryType string, domain string, enableWhois bool, enableJSON bool, provider string) error {
 	dohURL, err := GetProviderURL(provider)
 	if err != nil {
 		return err
 	}
-	url := fmt.Sprintf("%s?name=%s&type=%s", dohURL, domain, queryType)
+	reqURL, err := url.Parse(dohURL)
+	if err != nil {
+		return fmt.Errorf("invalid provider URL: %w", err)
+	}
+	params := reqURL.Query()
+	params.Set("name", domain)
+	params.Set("type", queryType)
+	reqURL.RawQuery = params.Encode()
 
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, reqURL.String(), nil)
 	if err != nil {
 		return fmt.Errorf("new request error: %w", err)
 	}
@@ -376,7 +384,7 @@ func Do(queryType string, domain string, enableWhois bool, enableJSON bool, prov
 	}
 	defer func() {
 		if err := response.Body.Close(); err != nil {
-			fmt.Printf("failed to close response body: %v\n", err)
+			fmt.Fprintf(os.Stderr, "failed to close response body: %v\n", err)
 		}
 	}()
 
@@ -436,7 +444,7 @@ func outputText(output JSONOutput) error {
 	return nil
 }
 
-func printRecords(records []DNSRecord, blue, green func(a ...interface{}) string) {
+func printRecords(records []DNSRecord, blue, green func(a ...any) string) {
 	for i, r := range records {
 		if i > 0 {
 			fmt.Println()

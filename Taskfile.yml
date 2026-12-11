@@ -3,13 +3,26 @@ version: '3'
 tasks:
   build:
     cmds:
-      - go build -o doh
+      - go build -trimpath -o doh .
+  test:
+    cmds:
+      - go test -race ./...
+  lint:
+    cmds:
+      - go vet ./...
+      - go fix -diff ./...
+      - golangci-lint run
+  fmt:
+    cmds:
+      - gofmt -w .
+      - go fix ./...
+  docker-build:
+    cmds:
+      - docker buildx build --load -t doh:local .
   clean:
     cmds:
       - rm -f doh
-  lint:
-    cmds:
-      - golangci-lint run
   update-deps:
     cmds:
       - go get -u ./...
+      - go mod tidy
