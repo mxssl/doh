@@ -21,15 +21,14 @@ var (
 var rootCmd = &cobra.Command{
 	Use:   "doh",
 	Short: "Simple DNS over HTTPS cli client",
-	Args:  cobra.MinimumNArgs(2),
+	Args:  cobra.ExactArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		err := query.Do(args[0], args[1], whoisFlag, jsonFlag, providerFlag)
 		if err != nil && jsonFlag {
 			query.OutputJSONError(err)
 			return nil // Prevent Cobra from printing error again
 		}
-		var rcodeErr query.RcodeError
-		if errors.As(err, &rcodeErr) {
+		if rcodeErr, ok := errors.AsType[query.RcodeError](err); ok {
 			if outputErr := query.OutputTextResponse(rcodeErr.Response); outputErr != nil {
 				return outputErr
 			}
