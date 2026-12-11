@@ -51,7 +51,7 @@ sha256sum --ignore-missing -c checksums.txt
 
 ### Go
 
-Requires Go 1.27 or newer.
+Requires Go 1.27.5 or newer.
 
 ```bash
 go install github.com/mxssl/doh@latest
@@ -94,9 +94,10 @@ doh [flags] [query type] [domain name]
 - DNS error responses such as `NXDOMAIN` are not treated as failures: the
   response is printed and `doh` exits with `0` (the error goes to stderr in
   text mode and into the `error` field in JSON mode).
-- Invalid arguments, unknown providers, and network/HTTP errors exit with `1`
-  in text mode. With `--json` they are reported as `{"error": "..."}` on
-  stdout and `doh` exits with `0`.
+- A wrong number of arguments always prints usage and exits with `1`.
+- Unknown providers and network/HTTP errors exit with `1` in text mode. With
+  `--json` they are reported as `{"error": "..."}` on stdout and `doh` exits
+  with `0`.
 
 ## Examples
 
@@ -204,7 +205,7 @@ field remains the answer section for backward compatibility.
 
 ## Development
 
-Requires Go 1.27+, [Task](https://taskfile.dev) and
+Requires Go 1.27.5+, [Task](https://taskfile.dev) and
 [golangci-lint](https://golangci-lint.run) v2.
 
 ```bash

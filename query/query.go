@@ -249,8 +249,7 @@ func Whois(domain string) (string, error) {
 }
 
 func whoisOrganization(result string) (string, error) {
-	lines := strings.SplitSeq(result, "\n")
-	for line := range lines {
+	for line := range strings.SplitSeq(result, "\n") {
 		if after, ok := strings.CutPrefix(line, "OrgName:"); ok {
 			return strings.TrimSpace(after), nil
 		}
@@ -353,7 +352,9 @@ func rcodeName(code int) string {
 	return "UNKNOWN"
 }
 
-func Do(queryType string, domain string, enableWhois bool, enableJSON bool, provider string) error {
+// Do performs a DoH query and prints the result. The request is bounded by ctx
+// and an additional 10 second timeout.
+func Do(ctx context.Context, queryType string, domain string, enableWhois bool, enableJSON bool, provider string) error {
 	dohURL, err := GetProviderURL(provider)
 	if err != nil {
 		return err
@@ -367,7 +368,7 @@ func Do(queryType string, domain string, enableWhois bool, enableJSON bool, prov
 	params.Set("type", queryType)
 	reqURL.RawQuery = params.Encode()
 
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, reqURL.String(), nil)

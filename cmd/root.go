@@ -23,7 +23,9 @@ var rootCmd = &cobra.Command{
 	Short: "Simple DNS over HTTPS cli client",
 	Args:  cobra.ExactArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		err := query.Do(args[0], args[1], whoisFlag, jsonFlag, providerFlag)
+		// Arguments are valid at this point; don't print usage for runtime errors.
+		cmd.SilenceUsage = true
+		err := query.Do(cmd.Context(), args[0], args[1], whoisFlag, jsonFlag, providerFlag)
 		if err != nil && jsonFlag {
 			query.OutputJSONError(err)
 			return nil // Prevent Cobra from printing error again
